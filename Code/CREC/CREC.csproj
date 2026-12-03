@@ -187,6 +187,8 @@
     <EmbeddedResource Include="VersionInformation.resx">
       <DependentUpon>VersionInformation.cs</DependentUpon>
     </EmbeddedResource>
+    <EmbeddedResource Include="language\Japanese.xml" />
+    <EmbeddedResource Include="language\English.xml" />
     <None Include="App.config" />
     <None Include="app.manifest" />
     <None Include="Properties\Settings.settings">

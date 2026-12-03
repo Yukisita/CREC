@@ -1284,4 +1284,28 @@
 			</item>
 		</MessageBox>
 	</PluginsClass>
+	<RegistrationDateEditor>
+		<Other>
+			<item>
+				<itemname>ManualInput</itemname>
+				<itemtext>Manual</itemtext>
+			</item>
+			<item>
+				<itemname>Calendar</itemname>
+				<itemtext>Calendar</itemtext>
+			</item>
+			<item>
+				<itemname>Unset</itemname>
+				<itemtext>Unset</itemtext>
+			</item>
+			<item>
+				<itemname>InputMode</itemname>
+				<itemtext>Registration date input mode</itemtext>
+			</item>
+			<item>
+				<itemname>InvalidLocalTime</itemname>
+				<itemtext>The selected time does not exist in this time zone. Choose another time.</itemtext>
+			</item>
+		</Other>
+	</RegistrationDateEditor>
 </list>

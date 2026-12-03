@@ -36,6 +36,8 @@ namespace CREC
         readonly string LatestVersionDownloadLink = "https://github.com/Yukisita/CREC/releases/download/Latest_Release/CREC_v14.2.0.0.zip";// アップデート確認用URL
         readonly string GitHubLatestReleaseURL = "https://github.com/Yukisita/CREC/releases/tag/Latest_Release";// 最新安定版の公開場所URL
         private const int WM_MOUSEHWHEEL = 0x020E;// Windows メッセージ定数（水平スクロール対応用）
+        private const string RegistrationDateDisplayFormat = "yyyy'/'MM'/'dd HH':'mm':'ss";
+        private enum RegistrationDateInputMode { Calendar, Manual, Unset }
         public const string ProjectSystemDataFolderName = "$SystemData";// コレクションデータのシステムフォルダ名
         #endregion
 
@@ -46,6 +48,11 @@ namespace CREC
         List<CollectionDataValuesClass> allCollectionList = new List<CollectionDataValuesClass>();// 全データのコレクションリスト
         List<CollectionDataValuesClass> searchedCollectionList = new List<CollectionDataValuesClass>();// 検索結果のコレクションリスト
         CollectionDataValuesClass CurrentShownCollectionData = new CollectionDataValuesClass();// 詳細表示中のコレクション
+        private string editedRegistrationDate = string.Empty;
+        private RegistrationDateInputMode registrationDateInputMode;
+        private DateTime? initialRegistrationPickerValue;
+        private TimeSpan registrationCalendarTime;
+        private XElement registrationDateLanguage;
         CollectionOperationStatus CurrentShownCollectionOperationStatus = new CollectionOperationStatus();// 詳細表示中のコレクションの操作状況
 
         ToolStripMenuItem[] LanguageSettingToolStripMenuItems;// 言語リスト
@@ -95,6 +102,7 @@ namespace CREC
             Application.DoEvents();
             // 起動処理開始
             InitializeComponent();
+            RegistrationDatePicker.CustomFormat = RegistrationDateDisplayFormat;
             dataGridView1.CellFormatting += DataGridView1_CellFormatting;
             // データ一覧のDGVにダブルバッファリングを設定
             Type dgvType = typeof(DataGridView);
@@ -858,7 +866,7 @@ namespace CREC
                 EditIDTextBox.TextChanged += IDTextBox_TextChanged;// ID重複確認イベントを開始
                 UUIDEditStatusLabel.Visible = false;
                 EditMCTextBox.Text = CurrentShownCollectionData.CollectionMC;
-                EditRegistrationDateTextBox.Text = CurrentShownCollectionData.CollectionRegistrationDate;
+                SetRegistrationDateForEditing(CurrentShownCollectionData.CollectionRegistrationDate);
                 EditCategoryTextBox.Text = CurrentShownCollectionData.CollectionCategory;
                 EditTag1TextBox.Text = CurrentShownCollectionData.CollectionTag1;
                 EditTag2TextBox.Text = CurrentShownCollectionData.CollectionTag2;
@@ -1422,7 +1430,7 @@ namespace CREC
                 EditIDTextBox.Text = CurrentShownCollectionData.CollectionID;
                 EditIDTextBox.TextChanged += IDTextBox_TextChanged;// ID重複確認イベントを開始
                 EditMCTextBox.Text = CurrentShownCollectionData.CollectionMC;
-                EditRegistrationDateTextBox.Text = CurrentShownCollectionData.CollectionRegistrationDate;
+                SetRegistrationDateForEditing(CurrentShownCollectionData.CollectionRegistrationDate);
                 EditCategoryTextBox.Text = CurrentShownCollectionData.CollectionCategory;
                 EditTag1TextBox.Text = CurrentShownCollectionData.CollectionTag1;
                 EditTag2TextBox.Text = CurrentShownCollectionData.CollectionTag2;
@@ -1949,9 +1957,8 @@ namespace CREC
 
         private static string FormatRegistrationDateForDisplay(string registrationDate)
         {
-            // 読み込み時にローカル時刻に変換済みの登録日を、表示用に整形する。
-            return DateTimeOffset.TryParse(registrationDate, out var localRegistrationDate)
-                ? localRegistrationDate.ToString("yyyy/MM/dd HH:mm:ss")
+            return DateTimeOffset.TryParse(registrationDate, out var parsedDate)
+                ? parsedDate.ToLocalTime().ToString(RegistrationDateDisplayFormat, CultureInfo.InvariantCulture)
                 : registrationDate;
         }
 
@@ -2258,7 +2265,7 @@ namespace CREC
             EditIDTextBox.ResetText();
             EditIDTextBox.TextChanged += IDTextBox_TextChanged;// ID重複確認イベントを再開
             EditMCTextBox.ResetText();
-            EditRegistrationDateTextBox.ResetText();
+            SetRegistrationDateForEditing(string.Empty);
             EditCategoryTextBox.ResetText();
             EditTag1TextBox.ResetText();
             EditTag2TextBox.ResetText();
@@ -2415,6 +2422,7 @@ namespace CREC
             EditButton.Visible = !isEditingCollection;
 
             // 設定に応じて表示を切り替えるコントロール
+            UpdateRegistrationDateInputVisibility();
             if (isEditingCollection == true)
             {
                 EditNameTextBox.Visible = CurrentProjectSettingValues.CollectionNameVisible;
@@ -2422,7 +2430,6 @@ namespace CREC
                 AllowEditIDButton.Visible = CurrentProjectSettingValues.UUIDVisible;
                 EditMCTextBox.Visible = CurrentProjectSettingValues.ManagementCodeVisible;
                 CheckSameMCButton.Visible = CurrentProjectSettingValues.ManagementCodeVisible;
-                EditRegistrationDateTextBox.Visible = CurrentProjectSettingValues.RegistrationDateVisible;
                 EditCategoryTextBox.Visible = CurrentProjectSettingValues.CategoryVisible;
                 EditTag1TextBox.Visible = CurrentProjectSettingValues.FirstTagVisible;
                 EditTag2TextBox.Visible = CurrentProjectSettingValues.SecondTagVisible;
@@ -2438,13 +2445,144 @@ namespace CREC
                 AllowEditIDButton.Visible = false;
                 EditMCTextBox.Visible = false;
                 CheckSameMCButton.Visible = false;
-                EditRegistrationDateTextBox.Visible = false;
                 EditCategoryTextBox.Visible = false;
                 EditTag1TextBox.Visible = false;
                 EditTag2TextBox.Visible = false;
                 EditTag3TextBox.Visible = false;
                 EditRealLocationTextBox.Visible = false;
             }
+        }
+
+        /// <summary>
+        /// 登録日と入力モードを編集欄に設定する。
+        /// </summary>
+        /// <param name="value">登録日の文字列。</param>
+        /// <param name="inputMode">入力モード</param>
+        private void SetRegistrationDateForEditing(string value, RegistrationDateInputMode? inputMode = null)
+        {
+            editedRegistrationDate = value;
+
+            DateTime? localDate = DateTimeOffset.TryParse(value, out var parsedDate)
+                ? (DateTime?)parsedDate.ToLocalTime().DateTime
+                : null;
+            initialRegistrationPickerValue = localDate >= RegistrationDatePicker.MinDate &&
+                localDate <= RegistrationDatePicker.MaxDate ? localDate : null;
+            RegistrationDatePicker.Value = initialRegistrationPickerValue ?? DateTime.Now;
+
+            bool isUnset = string.IsNullOrEmpty(value) || value == " - " || value == "-";
+            registrationDateInputMode = inputMode ?? (isUnset
+                ? RegistrationDateInputMode.Unset
+                : initialRegistrationPickerValue.HasValue ? RegistrationDateInputMode.Calendar : RegistrationDateInputMode.Manual);
+            EditRegistrationDateTextBox.ReadOnly = registrationDateInputMode == RegistrationDateInputMode.Unset;
+            EditRegistrationDateTextBox.Text = EditRegistrationDateTextBox.ReadOnly ? "-" : isUnset ? string.Empty : value;
+            if (RegistrationDateModeComboBox.Items.Count != 0)
+            {
+                RegistrationDateModeComboBox.SelectedIndex = (int)registrationDateInputMode;
+            }
+            UpdateRegistrationDateInputVisibility();
+        }
+
+        /// <summary>
+        /// 編集状態と入力モードに応じて登録日欄の表示を切り替える。
+        /// </summary>
+        private void UpdateRegistrationDateInputVisibility()
+        {
+            bool visible = isEditingCollection && CurrentProjectSettingValues.RegistrationDateVisible;
+            RegistrationDateModeComboBox.Visible = visible;
+            bool showCalendar = registrationDateInputMode == RegistrationDateInputMode.Calendar;
+            RegistrationDatePicker.Visible = visible && showCalendar;
+            EditRegistrationDateTextBox.Visible = visible && !showCalendar;
+        }
+
+        /// <summary>
+        /// カレンダーを開く前の時刻を保持する。
+        /// </summary>
+        /// <param name="sender">日時入力欄。</param>
+        /// <param name="e">イベント情報。</param>
+        private void RegistrationDatePicker_DropDown(object sender, EventArgs e)
+        {
+            registrationCalendarTime = RegistrationDatePicker.Value.TimeOfDay;
+        }
+
+        /// <summary>
+        /// カレンダーを閉じたとき、入力欄の日付に元の時刻を戻す。
+        /// </summary>
+        /// <param name="sender">日時入力欄。</param>
+        /// <param name="e">イベント情報。</param>
+        private void RegistrationDatePicker_CloseUp(object sender, EventArgs e)
+        {
+            RegistrationDatePicker.Value = RegistrationDatePicker.Value.Date.Add(registrationCalendarTime);
+        }
+
+        /// <summary>
+        /// 選択を確定した入力モードに切り替える。
+        /// </summary>
+        /// <param name="sender">入力モード選択欄。</param>
+        /// <param name="e">イベント情報。</param>
+        private void RegistrationDateModeComboBox_SelectionChangeCommitted(object sender, EventArgs e)
+        {
+            var selectedMode = (RegistrationDateInputMode)RegistrationDateModeComboBox.SelectedIndex;
+            if (selectedMode == registrationDateInputMode)
+            {
+                return;
+            }
+
+            if (selectedMode == RegistrationDateInputMode.Unset)
+            {
+                SetRegistrationDateForEditing(string.Empty, selectedMode);
+            }
+            else if (TryGetEditedRegistrationDate(out string value))
+            {
+                SetRegistrationDateForEditing(value, selectedMode);
+            }
+            else
+            {
+                RegistrationDateModeComboBox.SelectedIndex = (int)registrationDateInputMode;
+            }
+        }
+
+        /// <summary>
+        /// 入力モードに応じて保存用の登録日を取得する。
+        /// </summary>
+        /// <param name="value">取得した登録日の文字列。</param>
+        /// <returns>取得できた場合は true、選択したローカル時刻が無効な場合は false。</returns>
+        private bool TryGetEditedRegistrationDate(out string value)
+        {
+            if (registrationDateInputMode == RegistrationDateInputMode.Manual)
+            {
+                value = EditRegistrationDateTextBox.Text;
+                return true;
+            }
+
+            value = editedRegistrationDate;
+            if (registrationDateInputMode == RegistrationDateInputMode.Unset)
+            {
+                return true;
+            }
+
+            DateTime selected = RegistrationDatePicker.Value;
+            if (initialRegistrationPickerValue is DateTime initial &&
+                (long)selected.TimeOfDay.TotalSeconds == (long)initial.TimeOfDay.TotalSeconds)
+            {
+                if (selected.Date == initial.Date)
+                {
+                    return true;
+                }
+                selected = selected.Date.Add(initial.TimeOfDay);
+            }
+
+            DateTime localDate = DateTime.SpecifyKind(selected, DateTimeKind.Unspecified);
+            if (TimeZoneInfo.Local.IsInvalidTime(localDate))
+            {
+                MessageBox.Show(this, RegistrationDateText("InvalidLocalTime"), CurrentProjectSettingValues.RegistrationDateLabel,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                RegistrationDatePicker.Focus();
+                return false;
+            }
+
+            value = new DateTimeOffset(localDate, TimeZoneInfo.Local.GetUtcOffset(localDate))
+                .ToString("o", CultureInfo.InvariantCulture);
+            return true;
         }
 
         private void EditButton_Click(object sender, EventArgs e)// 編集画面表示
@@ -2507,7 +2645,7 @@ namespace CREC
                 EditIDTextBox.Text = CurrentShownCollectionData.CollectionID;
                 EditIDTextBox.TextChanged += IDTextBox_TextChanged;// ID重複確認イベントを開始
                 EditMCTextBox.Text = CurrentShownCollectionData.CollectionMC;
-                EditRegistrationDateTextBox.Text = CurrentShownCollectionData.CollectionRegistrationDate;
+                SetRegistrationDateForEditing(CurrentShownCollectionData.CollectionRegistrationDate);
                 EditCategoryTextBox.Text = CurrentShownCollectionData.CollectionCategory;
                 EditTag1TextBox.Text = CurrentShownCollectionData.CollectionTag1;
                 EditTag2TextBox.Text = CurrentShownCollectionData.CollectionTag2;
@@ -2950,7 +3088,7 @@ namespace CREC
             // 初期内容を表示
             EditIDTextBox.Text = CurrentShownCollectionData.CollectionID;
             EditMCTextBox.Text = CurrentShownCollectionData.CollectionMC;
-            EditRegistrationDateTextBox.Text = CurrentShownCollectionData.CollectionRegistrationDate;
+            SetRegistrationDateForEditing(CurrentShownCollectionData.CollectionRegistrationDate);
             if (FullDisplayModeToolStripMenuItem.Checked)// 全画面表示モードの時の処理
             {
                 CollectionListIsShowing(false);
@@ -2961,6 +3099,10 @@ namespace CREC
         }
         private bool SaveContentsMethod()// 入力されたデータを保存する処理のメソッド
         {
+            if (!TryGetEditedRegistrationDate(out string registrationDate))
+            {
+                return false;
+            }
             CollectionEditStatusWatcherStop();// 既存の監視を停止
             CollectionListAutoUpdateCancellationTokenSource.Cancel();
             CollectionListAutoUpdateCancellationTokenSource = new CancellationTokenSource();
@@ -3014,7 +3156,7 @@ namespace CREC
             CurrentShownCollectionData.CollectionName = EditNameTextBox.Text;
             CurrentShownCollectionData.CollectionID = EditIDTextBox.Text;
             CurrentShownCollectionData.CollectionMC = EditMCTextBox.Text;
-            CurrentShownCollectionData.CollectionRegistrationDate = EditRegistrationDateTextBox.Text;
+            CurrentShownCollectionData.CollectionRegistrationDate = registrationDate;
             CurrentShownCollectionData.CollectionCategory = EditCategoryTextBox.Text;
             CurrentShownCollectionData.CollectionTag1 = EditTag1TextBox.Text;
             CurrentShownCollectionData.CollectionTag2 = EditTag2TextBox.Text;
@@ -3858,7 +4000,6 @@ namespace CREC
                 EditNameTextBox.Width = Convert.ToInt32(260 * dpiScale);
                 EditIDTextBox.Width = Convert.ToInt32(260 * dpiScale);
                 EditMCTextBox.Width = Convert.ToInt32(260 * dpiScale);
-                EditRegistrationDateTextBox.Width = Convert.ToInt32(260 * dpiScale);
                 EditCategoryTextBox.Width = Convert.ToInt32(260 * dpiScale);
                 EditTag1TextBox.Width = Convert.ToInt32(240 * dpiScale);
                 EditTag2TextBox.Width = Convert.ToInt32(240 * dpiScale);
@@ -3873,13 +4014,13 @@ namespace CREC
                 EditNameTextBox.Width = Convert.ToInt32(formSize.Width - 1080 * dpiScale) / 2;
                 EditIDTextBox.Width = Convert.ToInt32(formSize.Width - 1080 * dpiScale) / 2;
                 EditMCTextBox.Width = Convert.ToInt32(formSize.Width - 1080 * dpiScale) / 2;
-                EditRegistrationDateTextBox.Width = Convert.ToInt32(formSize.Width - 1080 * dpiScale) / 2;
                 EditCategoryTextBox.Width = Convert.ToInt32(formSize.Width - 1080 * dpiScale) / 2;
                 EditTag1TextBox.Width = Convert.ToInt32(formSize.Width - 1120 * dpiScale) / 2;
                 EditTag2TextBox.Width = Convert.ToInt32(formSize.Width - 1120 * dpiScale) / 2;
                 EditTag3TextBox.Width = Convert.ToInt32(formSize.Width - 1120 * dpiScale) / 2;
                 EditRealLocationTextBox.Width = Convert.ToInt32(formSize.Width - 1220 * dpiScale) / 2;
             }
+            SetRegistrationDateLayout(fontName, dpiScale, Convert.ToInt32(formSize.Width * 0.5 + 10 * dpiScale));
             DataLoadingLabel.Font = new Font(fontName, mainfontsize);
             DataLoadingLabel.Location = new Point(Convert.ToInt32(formSize.Width * 0.5 - DataLoadingLabel.Width - 10 * dpiScale), DataLoadingLabel.Location.Y);
             dataGridView1.Font = new Font(fontName, mainfontsize);
@@ -3942,13 +4083,6 @@ namespace CREC
             EditMCTextBox.Font = new Font(fontName, mainfontsize);
             EditMCTextBox.Location = new Point(Convert.ToInt32(MCLabel.Location.X + MCLabel.Width), ShowMC.Location.Y);
             EditMCTextBox.Width = Convert.ToInt32(Thumbnail.Location.X - EditMCTextBox.Location.X - 5 * dpiScale);
-            RegistrationDateLabel.Font = new Font(fontName, mainfontsize);
-            RegistrationDateLabel.Location = new Point(Convert.ToInt32(formSize.Width * 0.5 + 10 * dpiScale), RegistrationDateLabel.Location.Y);
-            ShowRegistrationDate.Font = new Font(fontName, mainfontsize);
-            ShowRegistrationDate.Location = new Point(Convert.ToInt32(RegistrationDateLabel.Location.X + RegistrationDateLabel.Width), RegistrationDateLabel.Location.Y);
-            EditRegistrationDateTextBox.Font = new Font(fontName, mainfontsize);
-            EditRegistrationDateTextBox.Location = new Point(Convert.ToInt32(RegistrationDateLabel.Location.X + RegistrationDateLabel.Width), RegistrationDateLabel.Location.Y);
-            EditRegistrationDateTextBox.Width = Convert.ToInt32(Thumbnail.Location.X - EditRegistrationDateTextBox.Location.X - 5 * dpiScale);
             CategoryLabel.Font = new Font(fontName, mainfontsize);
             CategoryLabel.Location = new Point(Convert.ToInt32(formSize.Width * 0.5 + 10 * dpiScale), CategoryLabel.Location.Y);
             ShowCategory.Font = new Font(fontName, mainfontsize);
@@ -4095,6 +4229,66 @@ namespace CREC
                 }
             }
         }
+
+        /// <summary>
+        /// ウィンドウ幅と表示倍率に合わせて登録日欄を配置する。
+        /// </summary>
+        /// <param name="fontName">フォント名。</param>
+        /// <param name="dpiScale">表示倍率。</param>
+        /// <param name="left">登録日ラベルの左端座標。</param>
+        private void SetRegistrationDateLayout(string fontName, float dpiScale, int left)
+        {
+            int gap = Convert.ToInt32(4 * dpiScale);
+            int arrowWidth = Convert.ToInt32(24 * dpiScale);
+            var modeLabels = RegistrationDateModeComboBox.Items.Cast<string>();
+            const string dateSample = "0000/00/00 00:00:00";
+
+            var standardFont = new Font(fontName, mainfontsize);
+            RegistrationDateLabel.Font = ShowRegistrationDate.Font = standardFont;
+            RegistrationDateLabel.Left = left;
+            var valueLocation = new Point(RegistrationDateLabel.Right, RegistrationDateLabel.Top);
+            ShowRegistrationDate.Location = valueLocation;
+
+            int controlPadding = 2 * arrowWidth + 6 * gap;
+            float minimumFontSize = Math.Min(mainfontsize, extrasmallfontsize);
+            using (var minimumFont = new Font(fontName, minimumFontSize))
+            {
+                int minimumWidth = TextRenderer.MeasureText(dateSample, minimumFont).Width
+                    + modeLabels.Select(label => TextRenderer.MeasureText(label, minimumFont).Width).DefaultIfEmpty().Max()
+                    + controlPadding;
+                if (CurrentProjectSettingValues.RegistrationDateVisible)
+                {
+                    // 入力欄が最小幅を下回る場合は、サムネイルの横幅を詰める。
+                    int adjustment = Math.Min(Thumbnail.Width / 2, Math.Max(0, valueLocation.X + minimumWidth - Thumbnail.Left));
+                    int thumbnailRight = Thumbnail.Right;
+                    Thumbnail.Width -= adjustment;
+                    Thumbnail.Left = thumbnailRight - Thumbnail.Width;
+                }
+            }
+
+            int standardTextWidth = TextRenderer.MeasureText(dateSample, standardFont).Width
+                + modeLabels.Select(label => TextRenderer.MeasureText(label, standardFont).Width).DefaultIfEmpty().Max();
+            int availableTextWidth = Thumbnail.Left - valueLocation.X - controlPadding;
+            float fontSize = Math.Max(minimumFontSize,
+                mainfontsize * Math.Min(1f, (float)availableTextWidth / standardTextWidth));
+            EditRegistrationDateTextBox.Font = RegistrationDatePicker.Font = RegistrationDateModeComboBox.Font
+                = new Font(fontName, fontSize);
+            int modeWidth = modeLabels.Select(label => TextRenderer.MeasureText(label, RegistrationDateModeComboBox.Font).Width)
+                .DefaultIfEmpty().Max() + arrowWidth;
+            int modeLeft = Thumbnail.Left - modeWidth - gap;
+            int inputWidth = Math.Max(0, modeLeft - valueLocation.X - gap);
+            EditRegistrationDateTextBox.Bounds = new Rectangle(valueLocation, new Size(inputWidth, EditRegistrationDateTextBox.Height));
+            RegistrationDatePicker.Bounds = new Rectangle(valueLocation, new Size(inputWidth, RegistrationDatePicker.Height));
+            RegistrationDateModeComboBox.Bounds = new Rectangle(modeLeft, valueLocation.Y, modeWidth, RegistrationDatePicker.Height);
+
+            // 前後の入力欄と文字の高さが揃って見えるように、中央から少し下げる。
+            int inputTop = valueLocation.Y + Convert.ToInt32(3 * dpiScale);
+            EditRegistrationDateTextBox.Top = inputTop + (RegistrationDateLabel.Height - EditRegistrationDateTextBox.Height) / 2;
+            RegistrationDatePicker.Top = inputTop + (RegistrationDateLabel.Height - RegistrationDatePicker.Height) / 2;
+            RegistrationDateModeComboBox.Top = inputTop + (RegistrationDateLabel.Height - RegistrationDateModeComboBox.Height) / 2;
+            RegistrationDatePicker.AccessibleName = CurrentProjectSettingValues.RegistrationDateLabel;
+        }
+
         private void MainForm_DpiChanged(object sender, DpiChangedEventArgs e)// DPIの変更を取得および文字サイズの計算
         {
             CurrentDPI = e.DeviceDpiNew / 96.0;
@@ -4257,7 +4451,7 @@ namespace CREC
                         EditIDTextBox.ResetText();
                         EditIDTextBox.TextChanged += IDTextBox_TextChanged;// ID重複確認イベントを再開
                         EditMCTextBox.ResetText();
-                        EditRegistrationDateTextBox.ResetText();
+                        SetRegistrationDateForEditing(string.Empty);
                         EditCategoryTextBox.ResetText();
                         EditTag1TextBox.ResetText();
                         EditTag2TextBox.ResetText();
@@ -4592,7 +4786,7 @@ namespace CREC
                         EditIDTextBox.TextChanged += IDTextBox_TextChanged;// ID重複確認イベントを開始
                         UUIDEditStatusLabel.Visible = false;
                         EditMCTextBox.Text = CurrentShownCollectionData.CollectionMC;
-                        EditRegistrationDateTextBox.Text = CurrentShownCollectionData.CollectionRegistrationDate;
+                        SetRegistrationDateForEditing(CurrentShownCollectionData.CollectionRegistrationDate);
                         EditCategoryTextBox.Text = CurrentShownCollectionData.CollectionCategory;
                         EditTag1TextBox.Text = CurrentShownCollectionData.CollectionTag1;
                         EditTag2TextBox.Text = CurrentShownCollectionData.CollectionTag2;
@@ -5235,6 +5429,27 @@ namespace CREC
         private void SetLanguage(string targetLanguageFilePath)// 言語ファイル（xml）を読み込んで表示する処理
         {
             LanguageFile = XElement.Load(targetLanguageFilePath);
+            registrationDateLanguage = LanguageFile;
+            if (!LanguageFile.Elements("RegistrationDateEditor").Elements("Other").Elements("item")
+                .Any(item => (string)item.Element("itemname") == "InputMode"))
+            {
+                string builtInLanguage = (string)LanguageFile.Element("metadata")?.Element("name") == "English"
+                    ? "English"
+                    : "Japanese";
+                using (var stream = typeof(MainForm).Assembly.GetManifestResourceStream($"CREC.language.{builtInLanguage}.xml"))
+                {
+                    registrationDateLanguage = XElement.Load(stream);
+                }
+            }
+            RegistrationDateModeComboBox.Items.Clear();
+            RegistrationDateModeComboBox.Items.AddRange(new object[]
+            {
+                RegistrationDateText("Calendar"),
+                RegistrationDateText("ManualInput"),
+                RegistrationDateText("Unset")
+            });
+            RegistrationDateModeComboBox.SelectedIndex = (int)registrationDateInputMode;
+            RegistrationDateModeComboBox.AccessibleName = RegistrationDateText("InputMode");
             this.Text = LanguageSettingClass.GetOtherMessage("FormName", "mainform", LanguageFile);
             IEnumerable<XElement> buttonItemDataList = from item in LanguageFile.Elements("mainform").Elements("Button").Elements("item") select item;
             foreach (XElement itemData in buttonItemDataList)
@@ -5442,6 +5657,16 @@ namespace CREC
             InventoryModeDataGridView.Columns["operation"].HeaderText = LanguageSettingClass.GetOtherMessage("InventoryListColumsHeaderOperation", "mainform", LanguageFile);
             InventoryModeDataGridView.Columns["quantity"].HeaderText = LanguageSettingClass.GetOtherMessage("InventoryListColumsHeaderQuantity", "mainform", LanguageFile);
             InventoryModeDataGridView.Columns["note"].HeaderText = LanguageSettingClass.GetOtherMessage("InventoryListColumsHeaderNote", "mainform", LanguageFile);
+        }
+
+        /// <summary>
+        /// 登録日欄の文言を言語設定に応じて取得する。
+        /// </summary>
+        /// <param name="key">文言のキー。</param>
+        /// <returns>取得した文言。</returns>
+        private string RegistrationDateText(string key)
+        {
+            return LanguageSettingClass.GetOtherMessage(key, "RegistrationDateEditor", registrationDateLanguage);
         }
         private void SetUserAssistToolTips()// ユーザーアシストのToolTip設定
         {
