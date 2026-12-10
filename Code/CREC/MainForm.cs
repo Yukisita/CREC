@@ -3898,7 +3898,11 @@ namespace CREC
             ClosePicturesButton.Location = new Point(Convert.ToInt32(formSize.Width * 0.5 - 190 * dpiScale), Convert.ToInt32(formSize.Height - 120 * dpiScale));
             SearchMethodComboBox.Font = new Font(fontName, smallfontsize);
             SearchMethodComboBox.Location = new Point(Convert.ToInt32(formSize.Width * 0.5 - 205 * dpiScale), SearchOptionComboBox.Location.Y);
-            SearchFormTextBox.Font = new Font(fontName, mainfontsize);
+            Font searchFont = SearchFormTextBox.Font;
+            if (searchFont.OriginalFontName != fontName || searchFont.SizeInPoints != mainfontsize)
+            {
+                SearchFormTextBox.Font = new Font(fontName, mainfontsize);
+            }
             SearchFormTextBox.Width = Convert.ToInt32(formSize.Width * 0.5 - 385 * dpiScale);
             SearchFormTextBoxClearButton.Font = new Font(fontName, mainfontsize);
             SearchFormTextBoxClearButton.Location = new Point(Convert.ToInt32(SearchFormTextBox.Location.X + SearchFormTextBox.Width - SearchFormTextBoxClearButton.Width - (SearchFormTextBox.Height - SearchFormTextBoxClearButton.Height) * 0.5), Convert.ToInt32(SearchFormTextBox.Location.Y + (SearchFormTextBox.Height - SearchFormTextBoxClearButton.Height) * 0.5));
