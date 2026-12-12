@@ -49,6 +49,7 @@ namespace CREC
         List<CollectionDataValuesClass> searchedCollectionList = new List<CollectionDataValuesClass>();// 検索結果のコレクションリスト
         CollectionDataValuesClass CurrentShownCollectionData = new CollectionDataValuesClass();// 詳細表示中のコレクション
         private string editedRegistrationDate = string.Empty;
+        private string registrationDateBeforeUnset = string.Empty;
         private RegistrationDateInputMode registrationDateInputMode;
         private DateTime? initialRegistrationPickerValue;
         private TimeSpan registrationCalendarTime;
@@ -2460,7 +2461,8 @@ namespace CREC
         /// <param name="inputMode">入力モード</param>
         private void SetRegistrationDateForEditing(string value, RegistrationDateInputMode? inputMode = null)
         {
-            editedRegistrationDate = value;
+            registrationDateBeforeUnset = inputMode == RegistrationDateInputMode.Unset ? value : string.Empty;
+            editedRegistrationDate = inputMode == RegistrationDateInputMode.Unset ? string.Empty : value;
 
             DateTime? localDate = DateTimeOffset.TryParse(value, out var parsedDate)
                 ? (DateTime?)parsedDate.ToLocalTime().DateTime
@@ -2527,9 +2529,9 @@ namespace CREC
                 return;
             }
 
-            if (selectedMode == RegistrationDateInputMode.Unset)
+            if (registrationDateInputMode == RegistrationDateInputMode.Unset)
             {
-                SetRegistrationDateForEditing(string.Empty, selectedMode);
+                SetRegistrationDateForEditing(registrationDateBeforeUnset, selectedMode);
             }
             else if (TryGetEditedRegistrationDate(out string value))
             {
