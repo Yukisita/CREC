@@ -2475,6 +2475,12 @@ namespace CREC
             registrationDateInputMode = inputMode ?? (isUnset
                 ? RegistrationDateInputMode.Unset
                 : initialRegistrationPickerValue.HasValue ? RegistrationDateInputMode.Calendar : RegistrationDateInputMode.Manual);
+            // 表示できない登録日は、仮の現在日時が変更されるまで元の入力値を保持する。
+            if (!isUnset && registrationDateInputMode == RegistrationDateInputMode.Calendar && !initialRegistrationPickerValue.HasValue)
+            {
+                initialRegistrationPickerValue = RegistrationDatePicker.Value;
+            }
+
             EditRegistrationDateTextBox.ReadOnly = registrationDateInputMode == RegistrationDateInputMode.Unset;
             EditRegistrationDateTextBox.Text = EditRegistrationDateTextBox.ReadOnly ? "-" : isUnset ? string.Empty : value;
             if (RegistrationDateModeComboBox.Items.Count != 0)
