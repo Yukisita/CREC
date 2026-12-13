@@ -53,7 +53,6 @@ namespace CREC
         private RegistrationDateInputMode registrationDateInputMode;
         private DateTime? initialRegistrationPickerValue;
         private TimeSpan registrationCalendarTime;
-        private XElement registrationDateLanguage;
         CollectionOperationStatus CurrentShownCollectionOperationStatus = new CollectionOperationStatus();// 詳細表示中のコレクションの操作状況
 
         ToolStripMenuItem[] LanguageSettingToolStripMenuItems;// 言語リスト
@@ -5441,18 +5440,6 @@ namespace CREC
         private void SetLanguage(string targetLanguageFilePath)// 言語ファイル（xml）を読み込んで表示する処理
         {
             LanguageFile = XElement.Load(targetLanguageFilePath);
-            registrationDateLanguage = LanguageFile;
-            if (!LanguageFile.Elements("RegistrationDateEditor").Elements("Other").Elements("item")
-                .Any(item => (string)item.Element("itemname") == "InputMode"))
-            {
-                string builtInLanguage = (string)LanguageFile.Element("metadata")?.Element("name") == "English"
-                    ? "English"
-                    : "Japanese";
-                using (var stream = typeof(MainForm).Assembly.GetManifestResourceStream($"CREC.language.{builtInLanguage}.xml"))
-                {
-                    registrationDateLanguage = XElement.Load(stream);
-                }
-            }
             RegistrationDateModeComboBox.Items.Clear();
             RegistrationDateModeComboBox.Items.AddRange(new object[]
             {
@@ -5678,7 +5665,7 @@ namespace CREC
         /// <returns>取得した文言。</returns>
         private string RegistrationDateText(string key)
         {
-            return LanguageSettingClass.GetOtherMessage(key, "RegistrationDateEditor", registrationDateLanguage);
+            return LanguageSettingClass.GetOtherMessage(key, "RegistrationDateEditor", LanguageFile);
         }
         private void SetUserAssistToolTips()// ユーザーアシストのToolTip設定
         {
