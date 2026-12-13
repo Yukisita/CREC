@@ -1284,4 +1284,28 @@
 			</item>
 		</MessageBox>
 	</PluginsClass>
+	<RegistrationDateEditor>
+		<Other>
+			<item>
+				<itemname>ManualInput</itemname>
+				<itemtext>手動</itemtext>
+			</item>
+			<item>
+				<itemname>Calendar</itemname>
+				<itemtext>カレンダー</itemtext>
+			</item>
+			<item>
+				<itemname>Unset</itemname>
+				<itemtext>未設定</itemtext>
+			</item>
+			<item>
+				<itemname>InputMode</itemname>
+				<itemtext>登録日の入力方法</itemtext>
+			</item>
+			<item>
+				<itemname>InvalidLocalTime</itemname>
+				<itemtext>指定した時刻は、このタイムゾーンでは存在しません。別の時刻を指定してください。</itemtext>
+			</item>
+		</Other>
+	</RegistrationDateEditor>
 </list>
